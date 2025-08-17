@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calendar To-Do App</title>
+    <!-- Use Tailwind CSS for clean, modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom font import for a polished look */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(to bottom right, #a5b4fc, #818cf8); /* Soft blue gradient background */
+        }
+        .day-cell {
+            transition: background-color 0.2s ease-in-out, transform 0.2s ease-in-out;
+        }
+        .day-cell.today {
+            background-color: #e0f2fe; /* Light blue for today */
+            font-weight: 700;
+        }
+        .day-cell.selected {
+            background-color: #c7d2fe; /* Lighter indigo for selected day */
+            transform: scale(1.05);
+            border: 2px solid #6366f1;
+            z-index: 10;
+        }
+        .task-dot {
+            width: 8px;
+            height: 8px;
+            background-color: #f87171; /* Red dot for tasks */
+            border-radius: 50%;
+        }
+        .task-item.completed .task-name {
+            text-decoration: line-through;
+            color: #9ca3af;
+        }
+    </style>
+</head>
+<body class="p-4 bg-gray-100 min-h-screen flex flex-col items-center justify-center">
+    <div class="w-full max-w-4xl bg-white shadow-xl rounded-2xl p-6 md:p-8">
+        <h1 class="text-3xl md:text-4xl font-bold text-center text-gray-800 mb-6">Tasks</h1>
+
+        <!-- Calendar Header and Navigation -->
+        <div class="flex justify-between items-center mb-6">
+            <button id="prevMonthBtn" class="bg-indigo-500 text-white font-semibold py-2 px-4 rounded-full hover:bg-indigo-600 transition-all">
+                &lt;
+            </button>
+            <h2 id="currentMonthYear" class="text-2xl font-bold text-gray-700"></h2>
+            <button id="nextMonthBtn" class="bg-indigo-500 text-white font-semibold py-2 px-4 rounded-full hover:bg-indigo-600 transition-all">
+                &gt;
+            </button>
+        </div>
+
+        <!-- Calendar Grid -->
+        <div id="calendar" class="grid grid-cols-7 gap-1 md:gap-2 text-center text-gray-600">
+            <div class="font-bold text-sm md:text-base">Sun</div>
+            <div class="font-bold text-sm md:text-base">Mon</div>
+            <div class="font-bold text-sm md:text-base">Tue</div>
+            <div class="font-bold text-sm md:text-base">Wed</div>
+            <div class="font-bold text-sm md:text-base">Thu</div>
+            <div class="font-bold text-sm md:text-base">Fri</div>
+            <div class="font-bold text-sm md:text-base">Sat</div>
+            <!-- Day cells will be dynamically generated here -->
+        </div>
+        
+        <hr class="my-8 border-t-2 border-gray-200">
+
+        <!-- Selected Day's Tasks Section -->
+        <div id="selectedDaySection" class="hidden">
+            <h3 id="selectedDayTitle" class="text-xl font-bold text-gray-700 mb-4"></h3>
+
+            <!-- Task Input Section -->
+            <div class="flex flex-col md:flex-row gap-4 mb-6">
+                <input type="text" id="taskInput" placeholder="Add a new task..." 
+                       class="flex-grow p-4 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 transition duration-200">
+                
+                <input type="time" id="taskTimeInput"
+                       class="flex-grow p-4 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 transition duration-200">
+                
+                <button id="addTaskBtn"
+                        class="bg-indigo-600 text-white font-semibold py-4 px-8 rounded-xl shadow-lg hover:bg-indigo-700 transition duration-300 ease-in-out">
+                    Add Task
+                </button>
+            </div>
+            <ul id="taskList" class="space-y-4">
+                <!-- Tasks will be dynamically added here -->
+            </ul>
+        </div>
+        
+        <!-- Modal for messages -->
+        <div id="reminderModal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center p-4">
+            <div class="bg-white p-6 rounded-xl shadow-2xl max-w-sm w-full text-center">
+                <h2 id="modalTitle" class="text-2xl font-bold mb-4"></h2>
+                <p id="modalMessage" class="text-gray-700 mb-6"></p>
+                <button id="closeModalButton" class="bg-indigo-600 text-white font-semibold py-2 px-6 rounded-lg shadow-md hover:bg-indigo-700 transition duration-300">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const currentMonthYear = document.getElementById('currentMonthYear');
+        const prevMonthBtn = document.getElementById('prevMonthBtn');
+        const nextMonthBtn = document.getElementById('nextMonthBtn');
+        const calendar = document.getElementById('calendar');
+        const selectedDaySection = document.getElementById('selectedDaySection');
+        const selectedDayTitle = document.getElementById('selectedDayTitle');
+        const taskInput = document.getElementById('taskInput');
+        const taskTimeInput = document.getElementById('taskTimeInput');
+        const addTaskBtn = document.getElementById('addTaskBtn');
+        const taskList = document.getElementById('taskList');
+        const reminderModal = document.getElementById('reminderModal');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalMessage = document.getElementById('modalMessage');
+        const closeModalButton = document.getElementById('closeModalButton');
+
+        let currentDate = new Date();
+        let selectedDate = null;
+        let tasks = JSON.parse(localStorage.getItem('calendarTasks')) || {};
+
+        // Function to save tasks to local storage
+        function saveTasks() {
+            localStorage.setItem('calendarTasks', JSON.stringify(tasks));
+        }
+
+        // Function to render the calendar
+        function renderCalendar() {
+            calendar.innerHTML = '';
+            // Add day names row
+            const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+            dayNames.forEach(day => {
+                const dayNameDiv = document.createElement('div');
+                dayNameDiv.className = 'font-bold text-sm md:text-base text-gray-600';
+                dayNameDiv.textContent = day;
+                calendar.appendChild(dayNameDiv);
+            });
+
+            currentMonthYear.textContent = currentDate.toLocaleDateString('en-US', {
+                month: 'long',
+                year: 'numeric'
+            });
+
+            const firstDayOfMonth = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+            const startingDayOfWeek = firstDayOfMonth.getDay();
+            const daysInMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0).getDate();
+            const today = new Date();
+
+            // Fill in empty day cells before the first day of the month
+            for (let i = 0; i < startingDayOfWeek; i++) {
+                const emptyCell = document.createElement('div');
+                emptyCell.className = 'p-2 md:p-4 rounded-lg';
+                calendar.appendChild(emptyCell);
+            }
+
+            // Generate day cells
+            for (let day = 1; day <= daysInMonth; day++) {
+                const dayCell = document.createElement('div');
+                dayCell.className = 'day-cell p-2 md:p-4 rounded-lg bg-gray-50 flex flex-col items-center justify-center cursor-pointer hover:bg-gray-200';
+                dayCell.textContent = day;
+                dayCell.dataset.day = day;
+
+                const dayDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), day);
+                const dateKey = dayDate.toISOString().slice(0, 10);
+                
+                // Add a dot if there are tasks for this day
+                if (tasks[dateKey] && tasks[dateKey].length > 0) {
+                    const taskDot = document.createElement('div');
+                    taskDot.className = 'task-dot mt-1';
+                    dayCell.appendChild(taskDot);
+                }
+
+                // Mark today's date
+                if (dayDate.toDateString() === today.toDateString()) {
+                    dayCell.classList.add('today');
+                }
+
+                // Mark the selected date
+                if (selectedDate && dayDate.toDateString() === selectedDate.toDateString()) {
+                    dayCell.classList.add('selected');
+                }
+
+                dayCell.addEventListener('click', () => {
+                    selectedDate = dayDate;
+                    renderCalendar();
+                    renderTasksForDay();
+                });
+                calendar.appendChild(dayCell);
+            }
+        }
+
+        // Function to render tasks for the selected day
+        function renderTasksForDay() {
+            if (!selectedDate) {
+                selectedDaySection.classList.add('hidden');
+                return;
+            }
+            selectedDaySection.classList.remove('hidden');
+            selectedDayTitle.textContent = `Tasks for ${selectedDate.toLocaleDateString()}`;
+            taskList.innerHTML = '';
+            
+            const dateKey = selectedDate.toISOString().slice(0, 10);
+            const dayTasks = tasks[dateKey] || [];
+
+            if (dayTasks.length === 0) {
+                taskList.innerHTML = `<p class="text-center text-gray-500">No tasks for this day. Go add one!</p>`;
+            }
+
+            dayTasks.forEach((task, index) => {
+                const li = document.createElement('li');
+                li.className = `task-item flex items-center justify-between p-5 bg-white rounded-xl shadow-md border-t-4 border-indigo-200 ${task.completed ? 'completed' : ''}`;
+                li.innerHTML = `
+                    <div class="flex-1 min-w-0">
+                        <span class="task-name text-lg font-semibold text-gray-800 break-words">${task.name}</span>
+                        <p class="text-sm text-gray-500 mt-1">${task.time}</p>
+                    </div>
+                    <div class="flex items-center space-x-2 ml-4">
+                        <button class="complete-button p-2 text-green-500 hover:text-green-700 transition duration-300">
+                            ${task.completed ? '✅' : '✔️'}
+                        </button>
+                        <button class="edit-button p-2 text-blue-500 hover:text-blue-700 transition duration-300">
+                            ✏️
+                        </button>
+                        <button class="reminder-button p-2 text-purple-500 hover:text-purple-700 transition duration-300">
+                            🔔
+                        </button>
+                        <button class="delete-button p-2 text-red-500 hover:text-red-700 transition duration-300">
+                            🗑️
+                        </button>
+                    </div>
+                `;
+                
+                li.querySelector('.complete-button').addEventListener('click', () => toggleComplete(dateKey, index));
+                li.querySelector('.edit-button').addEventListener('click', () => editTask(dateKey, index));
+                li.querySelector('.delete-button').addEventListener('click', () => deleteTask(dateKey, index));
+                li.querySelector('.reminder-button').addEventListener('click', () => setReminder(dateKey, index));
+                
+                taskList.appendChild(li);
+            });
+        }
+
+        // Add a new task
+        function addTask() {
+            const taskName = taskInput.value.trim();
+            const taskTime = taskTimeInput.value;
+
+            if (!selectedDate) {
+                showModal("No Day Selected", "Please select a day on the calendar first.");
+                return;
+            }
+            if (taskName === '' || taskTime === '') {
+                showModal("Input Required", "Please enter both a task name and a time.");
+                return;
+            }
+            
+            const dateKey = selectedDate.toISOString().slice(0, 10);
+            if (!tasks[dateKey]) {
+                tasks[dateKey] = [];
+            }
+            
+            const newTask = {
+                name: taskName,
+                time: taskTime,
+                completed: false
+            };
+            tasks[dateKey].push(newTask);
+            saveTasks();
+            renderCalendar(); // Re-render calendar to show task dot
+            renderTasksForDay();
+            
+            taskInput.value = '';
+            taskTimeInput.value = '';
+        }
+
+        // Mark a task as completed or incomplete
+        function toggleComplete(dateKey, index) {
+            tasks[dateKey][index].completed = !tasks[dateKey][index].completed;
+            saveTasks();
+            renderTasksForDay();
+        }
+        
+        // Edit a task
+        function editTask(dateKey, index) {
+            const currentTask = tasks[dateKey][index];
+            const newName = prompt("Edit task name:", currentTask.name);
+            if (newName === null) {
+                return;
+            }
+            const newTime = prompt("Edit task time (HH:MM):", currentTask.time);
+            if (newTime === null) {
+                return;
+            }
+
+            tasks[dateKey][index].name = newName.trim();
+            tasks[dateKey][index].time = newTime;
+            saveTasks();
+            renderTasksForDay();
+        }
+
+        // Delete a task
+        function deleteTask(dateKey, index) {
+            tasks[dateKey].splice(index, 1);
+            if (tasks[dateKey].length === 0) {
+                delete tasks[dateKey];
+            }
+            saveTasks();
+            renderCalendar(); // Re-render to remove task dot
+            renderTasksForDay();
+        }
+
+        // Set a reminder
+        function setReminder(dateKey, index) {
+            const task = tasks[dateKey][index];
+            const [hours, minutes] = task.time.split(':').map(Number);
+            const reminderDate = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate(), hours, minutes);
+            const now = new Date();
+            const timeDifference = reminderDate.getTime() - now.getTime();
+
+            if (timeDifference <= 0) {
+                showModal("Task Past Due", "This task is in the past, a reminder cannot be set.");
+                return;
+            }
+            
+            // This is a simple, in-app reminder that only works while the page is open.
+            setTimeout(() => {
+                showModal("Reminder!", `Task "${task.name}" is due now.`);
+            }, timeDifference);
+            showModal("Reminder Set", `A reminder has been set for "${task.name}".`);
+        }
+        
+        // Show the custom modal
+        function showModal(title, message) {
+            modalTitle.textContent = title;
+            modalMessage.textContent = message;
+            reminderModal.classList.remove('hidden');
+            reminderModal.classList.add('flex');
+        }
+
+        // Hide the custom modal
+        closeModalButton.addEventListener('click', () => {
+            reminderModal.classList.remove('flex');
+            reminderModal.classList.add('hidden');
+        });
+
+        // Event listeners for navigation
+        prevMonthBtn.addEventListener('click', () => {
+            currentDate.setMonth(currentDate.getMonth() - 1);
+            selectedDate = null;
+            renderCalendar();
+            renderTasksForDay();
+        });
+        nextMonthBtn.addEventListener('click', () => {
+            currentDate.setMonth(currentDate.getMonth() + 1);
+            selectedDate = null;
+            renderCalendar();
+            renderTasksForDay();
+        });
+        
+        // Event listeners for task input
+        addTaskBtn.addEventListener('click', addTask);
+        taskInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                addTask();
+            }
+        });
+
+        // Initial render
+        renderCalendar();
+        renderTasksForDay();
+    </script>
+</body>
+</html>
